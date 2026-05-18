@@ -951,6 +951,7 @@ tbody td:first-child { color: var(--text); font-weight: 600; }
 .alloc-label { font-size: 12px; font-weight: 600; color: var(--text); min-width: 100px; }
 .alloc-slider { flex: 1; }
 .alloc-val { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 700; min-width: 48px; text-align: right; }
+.alloc-amt { font-family: 'JetBrains Mono', monospace; font-size: 11px; min-width: 90px; text-align: right; color: var(--text2); }
 .alloc-target { font-family: 'JetBrains Mono', monospace; font-size: 10px; min-width: 52px; text-align: right; }
 .alloc-slider input[type="range"] { height: 4px; }
 .alloc-category {
@@ -963,6 +964,7 @@ tbody td:first-child { color: var(--text); font-weight: 600; }
 .alloc-cat-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; color: var(--text2); }
 .alloc-cat-sum { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; }
 .alloc-cat-dev { font-size: 9px; font-weight: 600; color: var(--text3); margin-left: auto; }
+.alloc-total-amt { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text2); margin-top: 2px; }
 
 /* ══════════════════════════════════════════
    GOLD HUB
@@ -2144,7 +2146,10 @@ tbody td:first-child { color: var(--text); font-weight: 600; }
           <div style="margin-top:14px;padding:12px;background:rgba(14,26,18,0.85);border-radius:var(--r-xs);border:1px solid var(--border);">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);" data-key="tongPB">TỔNG PHÂN BỔ</span>
-              <span id="alloc-total" style="font-family:'JetBrains Mono',monospace;font-size:16px;font-weight:700;color:var(--neon);">100%</span>
+              <div style="text-align:right;">
+                <div id="alloc-total" style="font-family:'JetBrains Mono',monospace;font-size:16px;font-weight:700;color:var(--neon);">100%</div>
+                <div id="alloc-total-amt" class="alloc-total-amt">0 đ</div>
+              </div>
             </div>
           </div>
           <button class="calc-btn" data-key="luuPB" style="margin-top:14px;" onclick="saveAllocations()">💾 Lưu Phân Bổ</button>
@@ -3615,6 +3620,7 @@ function delProperty(id) {
 
 function renderAllocations() {
   const c = document.getElementById('alloc-list'); if(!c) return;
+  const base = Math.max(totals().net, 0);
   const categories = [
     { key:'liquidity', label:'THANH KHOẢN', icon:'💧', color:'#34d399' },
     { key:'growth', label:'TĂNG TRƯỞNG', icon:'🚀', color:'#38bdf8' },
@@ -3633,11 +3639,13 @@ function renderAllocations() {
       const origIdx = S.allocations.indexOf(a);
       const devA = a.pct - a.target;
       const warnColor = Math.abs(devA) > 10 ? 'var(--red)' : 'var(--text3)';
+      const amt = base > 0 ? (base * a.pct / 100) : 0;
       html += `
         <div class="alloc-row">
           <span class="alloc-label">${a.label}</span>
           <input class="alloc-slider" type="range" min="0" max="100" value="${a.pct}" oninput="updateAlloc(${origIdx}, this.value)">
           <span class="alloc-val" id="alloc-val-${origIdx}" style="color:${a.color}">${a.pct}%</span>
+          <span class="alloc-amt" id="alloc-amt-${origIdx}">${base > 0 ? fmt(amt) : '—'}</span>
           <span class="alloc-target" style="color:${warnColor};font-size:10px;font-family:'JetBrains Mono',monospace;">↔${a.target}%</span>
         </div>
       `;
@@ -3650,7 +3658,11 @@ function renderAllocations() {
 function updateAlloc(idx, val) {
   S.allocations[idx].pct = parseInt(val);
   document.getElementById('alloc-val-' + idx).textContent = val + '%';
+  const base = Math.max(totals().net, 0);
+  const amtEl = document.getElementById('alloc-amt-' + idx);
+  if (amtEl) amtEl.textContent = base > 0 ? fmt(base * S.allocations[idx].pct / 100) : '—';
   updateAllocTotal();
+  renderPortfolio();
   save();
 }
 
@@ -3659,6 +3671,9 @@ function updateAllocTotal() {
   const el = document.getElementById('alloc-total');
   el.textContent = total + '%';
   el.style.color = total === 100 ? 'var(--neon)' : 'var(--red)';
+  const base = Math.max(totals().net, 0);
+  const amtEl = document.getElementById('alloc-total-amt');
+  if (amtEl) amtEl.textContent = base > 0 ? fmt(base * total / 100) : '—';
 }
 
 function saveAllocations() {
@@ -3707,6 +3722,14 @@ function renderPortfolio() {
   const tbody = document.getElementById('port-table-body');
   if (tbody) tbody.innerHTML = rows.length ? rows.join('') : `<tr><td class="ec tc" colspan="9">${sv(T('chuaCoDuLieu'), 'Chưa có vị thế nào')}</td></tr>`;
 
+  const activeStocks = stocks.filter(s => sv(s.qty, 0) > 0);
+  const allocBase = Math.max(totals().net, 0);
+  const useAllocSummary = activeStocks.length === 0 && allocBase > 0;
+  if (useAllocSummary) {
+    totalCost = allocBase;
+    totalCurrent = allocBase;
+  }
+
   const totalPl = totalCurrent - totalCost;
   const totalPlPct = totalCost > 0 ? (totalPl / totalCost * 100) : 0;
 
@@ -3724,20 +3747,36 @@ function renderPortfolio() {
   }
 
   const cvs = document.getElementById('port-chart');
-  if (cvs && totalCurrent > 0) {
+  if (cvs) {
     const ctx = cvs.getContext('2d');
-    const activeStocks = stocks.filter(s => sv(s.qty, 0) > 0);
-    const data = activeStocks.map(s => sv(s.basePrice, 0) * sv(s.qty, 0));
-    const colors = activeStocks.map(s => sv(s.color, '#888'));
-    const labels = activeStocks.map(s => sv(s.sym, '?'));
+    let data = [];
+    let colors = [];
+    let labels = [];
 
-    if (chartPort) { chartPort.data.labels = labels; chartPort.data.datasets[0].data = data; chartPort.data.datasets[0].backgroundColor = colors; chartPort.update('active'); }
-    else {
-      chartPort = new Chart(ctx, {
-        type: 'doughnut',
-        data: { labels, datasets: [{ data, backgroundColor: colors, borderColor: 'rgba(10,18,9,0.8)', borderWidth: 2, hoverOffset: 8 }] },
-        options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { position: 'right', labels: { color: '#7FA090', font: { size: 10 }, usePointStyle: true, padding: 8 } }, tooltip: { backgroundColor: 'rgba(8,20,14,0.96)', borderColor: 'rgba(74,232,130,0.25)', borderWidth: 1, cornerRadius: 10, titleColor: '#fff', bodyColor: '#8FA89A', padding: 10 } } }
-      });
+    if (activeStocks.length > 0) {
+      data = activeStocks.map(s => sv(s.basePrice, 0) * sv(s.qty, 0));
+      colors = activeStocks.map(s => sv(s.color, '#888'));
+      labels = activeStocks.map(s => sv(s.sym, '?'));
+    } else if (allocBase > 0) {
+      const allocItems = S.allocations.filter(a => a.pct > 0);
+      data = allocItems.map(a => allocBase * a.pct / 100);
+      colors = allocItems.map(a => sv(a.color, '#888'));
+      labels = allocItems.map(a => a.label.replace(/^\S+\s*/, ''));
+    }
+
+    if (data.length > 0) {
+      if (chartPort) { chartPort.data.labels = labels; chartPort.data.datasets[0].data = data; chartPort.data.datasets[0].backgroundColor = colors; chartPort.update('active'); }
+      else {
+        chartPort = new Chart(ctx, {
+          type: 'doughnut',
+          data: { labels, datasets: [{ data, backgroundColor: colors, borderColor: 'rgba(10,18,9,0.8)', borderWidth: 2, hoverOffset: 8 }] },
+          options: { responsive: true, maintainAspectRatio: false, cutout: '65%', plugins: { legend: { position: 'right', labels: { color: '#7FA090', font: { size: 10 }, usePointStyle: true, padding: 8 } }, tooltip: { backgroundColor: 'rgba(8,20,14,0.96)', borderColor: 'rgba(74,232,130,0.25)', borderWidth: 1, cornerRadius: 10, titleColor: '#fff', bodyColor: '#8FA89A', padding: 10 } } }
+        });
+      }
+    } else if (chartPort) {
+      chartPort.data.labels = [];
+      chartPort.data.datasets[0].data = [];
+      chartPort.update('none');
     }
   }
 }
